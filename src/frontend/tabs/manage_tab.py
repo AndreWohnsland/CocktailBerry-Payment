@@ -12,7 +12,7 @@ from src.frontend.services import NFCService, is_err, is_success
 
 TABLE_COLUMNS: list[dict[str, Any]] = [
     {"name": "nfc_id", "label": t.manage_col_card, "field": "nfc_id", "align": "left", "sortable": True},
-    {"name": "is_adult", "label": t.manage_col_age, "field": "is_adult", "align": "left"},
+    {"name": "is_adult", "label": t.manage_col_holder, "field": "is_adult", "align": "left"},
     {"name": "balance", "label": t.manage_col_balance, "field": "balance", "align": "right", "sortable": True},
     {"name": "action", "label": "", "field": "action", "align": "right"},
 ]
@@ -23,14 +23,14 @@ CARD_ID_SLOT = """
 
 AGE_SLOT = f"""
 <q-td :props="props">
-    <q-badge v-if="!props.row.is_adult" color="grey-9" text-color="grey-4" class="px-3 py-1 text-xs font-bold">
-        {t.holder_minor}
-    </q-badge>
+    <span class="holder-badge" :class="{{ minor: !props.row.is_adult }}">
+        {{{{ props.row.is_adult ? '{t.holder_adult}' : '{t.holder_minor}' }}}}
+    </span>
 </q-td>
 """
 
 BALANCE_SLOT = """
-<q-td :props="props" class="num font-bold" :class="props.row.balance === 0 ? 'text-app-muted' : 'text-white'">
+<q-td :props="props" class="num font-bold" :class="props.row.balance === 0 ? 'text-warning' : 'text-white'">
     €{{ props.row.balance.toFixed(2) }}
 </q-td>
 """
@@ -106,11 +106,6 @@ class ManageTab:
             # Captured here (a valid UI context) so background tasks can re-enter the
             # slot — asyncio tasks get an empty slot stack, which breaks ui.* calls.
             self._slot = context.slot
-
-            with ui.grid(columns=3).classes("w-full gap-3"):
-                self._cards_stat = self._stat(t.manage_stat_cards)
-                self._minors_stat = self._stat(t.holder_minor)
-                self._total_stat = self._stat(t.manage_stat_total)
 
             with ui.card().classes("w-full p-4 gap-3"):
                 with ui.row().classes("w-full items-center gap-2 flex-nowrap"):
@@ -197,21 +192,12 @@ class ManageTab:
             return
         ui.notify(t.manage_card_deleted_msg.format(nfc_id=card_id), type="warning", position="top-right")
 
-    @staticmethod
-    def _stat(caption: str) -> ui.label:
-        with ui.card().classes("px-4 py-3.5 gap-0.5"):
-            ui.label(caption).classes("text-[13px] text-app-secondary")
-            return ui.label().classes("num text-2xl font-bold")
-
     def _set_filter(self, key: str) -> None:
         self._filter = key
         self._show_rows(self._rows)
 
     def _show_rows(self, rows: list[dict[str, Any]]) -> None:
         self._rows = rows
-        self._cards_stat.text = str(len(rows))
-        self._minors_stat.text = str(sum(not row["is_adult"] for row in rows))
-        self._total_stat.text = f"€{sum(row['balance'] for row in rows):.2f}"
         for key, chip in self._chips.items():
             label, matches = FILTERS[key]
             chip.text = f"{label} · {sum(map(matches, rows))}"

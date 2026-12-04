@@ -164,7 +164,16 @@ def get_custom_css() -> str:
         border: 2px solid {COLORS["surface_elevated"]}; border-radius: 12px !important; font-weight: 700;
     }}
     .amount-btn.selected {{ background: {COLORS["primary"]} !important; border-color: {COLORS["primary_light"]}; }}
+    /* Quasar's focus overlay would wash out the selected fill after a click */
+    .amount-btn.selected .q-focus-helper {{ display: none; }}
     .amount-step {{ border: 1px solid #3a3a3a; font-weight: 500; }}
+
+    /* Card holder: one pill shape, the hue tells adult from under 18 */
+    .holder-badge {{
+        display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+        white-space: nowrap; background: {COLORS["surface_elevated"]}; color: #d0d0d0;
+    }}
+    .holder-badge.minor {{ background: rgba(140, 158, 255, .2); color: {COLORS["primary_light"]}; }}
 
     /* Manage: filter chips and roomier rows */
     .chip {{

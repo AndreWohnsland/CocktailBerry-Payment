@@ -13,7 +13,7 @@ SESSION_LIST_SIZE = 3
 
 
 class TopUpTab:
-    """Top-Up tab: scan a card, add an amount, then show the result and the session's recent top-ups."""
+    """Top-Up tab: scan a card, add an amount, then show the result. The session's recent top-ups stay listed."""
 
     def __init__(self, service: NFCService, tab: Tab, navigator: Navigator) -> None:
         self.service = service
@@ -23,10 +23,11 @@ class TopUpTab:
         self._session: list[tuple[str, float]] = []
         scan_hint = t.card_simulating if service.mock_nfc_enabled else t.card_scanning
 
-        with ui.tab_panel(tab):
+        with ui.tab_panel(tab).classes("flex flex-col gap-4"):
             self._scan_view = ui.column().classes("w-full gap-4")
             with self._scan_view:
                 self.nfc_scanner = NfcScannerSection(
+                    title=t.topup_scan_title,
                     scan_hint=scan_hint,
                     on_scan=service.nfc.one_shot,
                     on_clear=self._hide_cards,
@@ -55,12 +56,18 @@ class TopUpTab:
                         .props("unelevated no-caps")
                         .classes("w-full h-[60px] text-lg font-bold")
                     )
-                self._hide_cards()
 
             self._done_view = ui.column().classes("w-full gap-4")
             self._done_view.visible = False
             with self._done_view:
                 self._build_done_view()
+
+            with ui.card().classes("w-full px-5 py-4 gap-1") as self._session_card:
+                with ui.row().classes("w-full justify-between text-[13px] text-app-secondary mb-1.5"):
+                    self._session_title = ui.label()
+                    self._session_total = ui.label().classes("num")
+                self._session_rows = ui.column().classes("w-full gap-0")
+        self._hide_cards()
 
         navigator.register("top_up", tab, self.open_card)
 
@@ -80,12 +87,6 @@ class TopUpTab:
             t.topup_view_history, color=None, on_click=lambda: self._navigator.open("history", self._done_nfc_id)
         ).props("flat no-caps").classes("self-center min-h-11 text-[15px] text-primary-light")
 
-        with ui.card().classes("w-full px-5 py-4 gap-1"):
-            with ui.row().classes("w-full justify-between text-[13px] text-app-secondary mb-1.5"):
-                self._session_title = ui.label()
-                self._session_total = ui.label().classes("num")
-            self._session_rows = ui.column().classes("w-full gap-0")
-
     async def open_card(self, nfc_id: str) -> None:
         self._show_scan_view()
         await self.nfc_scanner.load(nfc_id)
@@ -104,16 +105,19 @@ class TopUpTab:
             self._register_button.visible = True
             return
         self._card = card
-        self.nfc_scanner.set_badge(t.holder_adult if card.is_adult else t.holder_minor)
+        self.nfc_scanner.set_holder(card.is_adult)
         self.amount_selector.reset(cfg.default_balance)
         self._balance_card.visible = True
         self._amount_card.visible = True
+        self._session_card.visible = False
 
     def _hide_cards(self) -> None:
         self._card = None
         self._register_button.visible = False
         self._balance_card.visible = False
         self._amount_card.visible = False
+        # The session's top-ups stay in view between cards, and step aside while one is being topped up.
+        self._session_card.visible = bool(self._session)
 
     async def _open_create(self) -> None:
         if nfc_id := self.nfc_scanner.nfc_id:
@@ -167,6 +171,7 @@ class TopUpTab:
 
         self._scan_view.visible = False
         self._done_view.visible = True
+        self._session_card.visible = True
 
     def _show_scan_view(self) -> None:
         self._done_view.visible = False
@@ -174,8 +179,6 @@ class TopUpTab:
 
     async def _scan_next(self) -> None:
         self._show_scan_view()
-        self.nfc_scanner.reset()
-        self._hide_cards()
         await self.nfc_scanner.scan()
 
 

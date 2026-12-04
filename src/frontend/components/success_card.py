@@ -3,6 +3,7 @@
 from nicegui import ui
 
 from src.frontend.components.card_id import format_card_id
+from src.frontend.components.holder_badge import HolderBadge
 
 
 class SuccessCard:
@@ -18,14 +19,14 @@ class SuccessCard:
                 self._title_before = ui.label().classes("text-[22px] font-medium text-app-secondary")
                 self._card = ui.label().classes("text-[22px] font-medium card-id")
                 self._title_after = ui.label().classes("text-[22px] font-medium text-app-secondary")
-            self._badge = ui.label().classes(
-                "text-[13px] font-bold px-3 py-1 rounded-full bg-surface-elevated text-[#d0d0d0]"
-            )
+            self._holder = HolderBadge()
             self._caption = ui.label().classes("text-[13px] text-app-secondary mt-2")
             self._balance = ui.label().classes("text-[56px] font-bold num leading-none")
             self._note = ui.label().classes("text-sm text-app-muted num")
 
-    def show(self, title: str, nfc_id: str, caption: str, balance: float, note: str, badge: str | None = None) -> None:
+    def show(
+        self, title: str, nfc_id: str, caption: str, balance: float, note: str = "", is_adult: bool | None = None
+    ) -> None:
         """`title` is a sentence containing the grouped card ID, which is set off in monospace."""
         card_id = format_card_id(nfc_id)
         before, _, after = title.partition(card_id)
@@ -33,8 +34,8 @@ class SuccessCard:
             label.text = text
             label.visible = bool(text)
         self._card.text = card_id
-        self._badge.text = badge or ""
-        self._badge.visible = badge is not None
+        self._holder.show(is_adult)
         self._caption.text = caption
         self._balance.text = f"€{balance:.2f}"
         self._note.text = note
+        self._note.visible = bool(note)

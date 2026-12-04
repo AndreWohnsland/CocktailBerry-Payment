@@ -39,13 +39,13 @@ class Translations:
     card_ready: str
     card_scanning: str
     card_simulating: str
-    card_none: str
     card_found: str
     card_no_card: str
     card_not_registered: str
     card_register: str
     holder_adult: str
     holder_minor: str
+    topup_scan_title: str
     topup_current: str
     topup_after: str
     topup_add_to_card: str
@@ -58,6 +58,7 @@ class Translations:
     topup_view_history: str
     topup_session: str
     topup_session_total: str
+    create_scan_title: str
     create_holder: str
     create_adult_hint: str
     create_minor_hint: str
@@ -68,6 +69,8 @@ class Translations:
     create_exists: str
     create_top_up_instead: str
     create_reset: str
+    create_reset_open: str
+    create_reset_now: str
     create_reset_hint: str
     create_reset_cta: str
     create_reset_done_title: str
@@ -82,13 +85,11 @@ class Translations:
     history_top_up: str
     manage_filter: str
     manage_scan_filter: str
-    manage_stat_cards: str
-    manage_stat_total: str
     manage_filter_all: str
     manage_filter_empty: str
     manage_refresh: str
     manage_col_card: str
-    manage_col_age: str
+    manage_col_holder: str
     manage_col_balance: str
     manage_top_up: str
     manage_top_up_card: str

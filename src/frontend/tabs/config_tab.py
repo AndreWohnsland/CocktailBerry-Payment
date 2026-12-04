@@ -41,7 +41,7 @@ class ConfigTab:
 
         with (
             ui.tab_panel(tab).classes("p-0"),
-            ui.column().classes("w-full max-w-3xl mx-auto gap-4 px-5 pt-6 pb-10"),
+            ui.column().classes("w-full max-w-3xl mx-auto gap-4 px-4 pt-6 pb-10"),
         ):
             self._connection_card()
             self._cards_card()
