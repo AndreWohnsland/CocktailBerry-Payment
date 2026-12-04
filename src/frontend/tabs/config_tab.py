@@ -1,190 +1,181 @@
 import platform
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
+import httpx
 from nicegui import ui
+from nicegui.elements.mixins.value_element import ValueElement
 from nicegui.elements.tabs import Tab
 
-from src.frontend.core.config import Config
 from src.frontend.core.config import config as cfg
+from src.frontend.core.payment_api import Err, PaymentApi
 from src.frontend.i18n.translator import translations as t
-from src.frontend.theme import Styles
 from src.shared.helpers import read_env_file, set_user_env_vars, write_env_file
 
-TOKEN_MASK = "************"
+LANGUAGES = {"en": "English", "de": "Deutsch"}
 
 
-@dataclass
-class ConfigFieldSpec:
-    name: str
-    label: str
-    value_type: type
-    masked: bool = False
+def _required_text(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        raise ValueError
+    return text
 
 
-CONFIG_FIELDS: list[ConfigFieldSpec] = [
-    ConfigFieldSpec("api_key", t.config_label_api_key, str, masked=True),
-    ConfigFieldSpec("api_address", t.config_label_api_address, str),
-    ConfigFieldSpec("api_port", t.config_label_api_port, int),
-    ConfigFieldSpec("native_mode", t.config_label_native_mode, bool),
-    ConfigFieldSpec("full_screen", t.config_label_full_screen, bool),
-    ConfigFieldSpec("language", t.config_label_language, str),
-    ConfigFieldSpec("default_balance", t.config_label_default_balance, float),
-    ConfigFieldSpec("nfc_timeout", t.config_label_nfc_timeout, float),
-]
-
-
-class ConfigFieldRow:
-    """Single editable config row with display + edit toggle."""
-
-    def __init__(self, config: Config, spec: ConfigFieldSpec) -> None:
-        self.cfg = config
-        self.spec = spec
-        self.editing = False
-
-        with (
-            ui.element("div")
-            .classes("grid items-center w-full gap-2 py-1")
-            .style("grid-template-columns: 10rem 1fr auto;")
-        ):
-            ui.label(spec.label).classes("text-app-secondary font-medium truncate")
-            with ui.element("div").classes("w-full h-8 flex items-center"):
-                self.display_value = ui.label(self._format_value()).classes("w-full text-lg text-app-primary")
-                self.editor = self._create_editor()
-                self.editor.visible = False
-            self.toggle_button = (
-                ui.button(icon="edit")
-                .props("flat round dense color=primary")
-                .classes("justify-self-end")
-                .on_click(self._toggle_edit)
-            )
-
-    def _create_editor(self) -> Any:
-        """Create an editor matching the field type."""
-        value = getattr(self.cfg, self.spec.name)
-        if self.spec.value_type is bool:
-            return ui.switch(value=bool(value)).props("dense").classes("w-full")
-        if self.spec.value_type in (int, float):
-            step = 1 if self.spec.value_type is int else 0.1
-            return ui.number(value=value, step=step).props("dense hide-bottom-space borderless").classes("w-full")
-        return ui.input(value=str(value)).props("dense hide-bottom-space borderless").classes("w-full")
-
-    def _toggle_edit(self) -> None:
-        """Switch between view and edit modes."""
-        if self.editing:
-            self._save_value()
-        else:
-            self._start_edit()
-
-    def _start_edit(self) -> None:
-        """Enable editing for the row."""
-        self.editing = True
-        self._sync_editor_value()
-        self.display_value.visible = False
-        self.editor.visible = True
-        self._set_button_state(icon="save", color="secondary")
-
-    def _save_value(self) -> None:
-        """Persist changes to the config object."""
-        try:
-            new_value = self._coerce_value(self._get_editor_value())
-        except ValueError:
-            ui.notify(
-                t.config_invalid_value.format(field=self.spec.label),
-                type="negative",
-                position="top-right",
-            )
-            return
-
-        setattr(self.cfg, self.spec.name, new_value)
-        self.display_value.text = self._format_value()
-        self._persist_env_value(new_value)
-
-        self.editing = False
-        self.display_value.visible = True
-        self.editor.visible = False
-        self._set_button_state(icon="edit", color="primary")
-
-        ui.notify(t.config_saved.format(field=self.spec.label), type="positive", position="top-right")
-
-    def _get_editor_value(self) -> Any:
-        """Return the current editor value."""
-        return self.editor.value  # type: ignore[no-any-return]
-
-    def _sync_editor_value(self) -> None:
-        """Synchronize editor value with the current config value."""
-        value = getattr(self.cfg, self.spec.name)
-        if self.spec.value_type is bool:
-            self.editor.value = bool(value)
-        elif self.spec.value_type in (int, float):
-            self.editor.value = value
-        else:
-            self.editor.value = str(value)
-
-    def _coerce_value(self, raw: Any) -> Any:
-        """Convert raw editor value to the desired type."""
-        target = self.spec.value_type
-        if target is bool:
-            if isinstance(raw, bool):
-                return raw
-            text = str(raw).strip().lower()
-            if text in {"true", "1", "yes", "on"}:
-                return True
-            if text in {"false", "0", "no", "off"}:
-                return False
-            raise ValueError
-
+def _required_number(kind: type[int] | type[float]) -> Callable[[Any], Any]:
+    def convert(raw: Any) -> Any:
         if raw is None or raw == "":
             raise ValueError
-        if target is int:
-            return int(float(raw))
-        if target is float:
-            return float(raw)
-        return str(raw)
+        return kind(raw)
 
-    def _format_value(self) -> str:
-        """Format value for display mode."""
-        value = getattr(self.cfg, self.spec.name)
-        if self.spec.masked:
-            return TOKEN_MASK
-        if isinstance(value, bool):
-            return t.config_value_true if value else t.config_value_false
-        if isinstance(value, float):
-            return f"{value:.2f}"
-        return str(value)
-
-    def _set_button_state(self, icon: str, color: str) -> None:
-        """Update toggle button appearance."""
-        self.toggle_button.props(f"icon={icon} color={color}")
-        self.toggle_button.update()
-
-    def _persist_env_value(self, new_value: Any) -> None:
-        """Write updated setting to .env and OS environment."""
-        env_key = self.spec.name.upper()
-        env_values = read_env_file()
-        env_values[env_key] = self._serialize_env_value(new_value)
-        write_env_file(env_values)
-        # on windows:
-        if platform.system() == "Windows":
-            set_user_env_vars({env_key: env_values[env_key]})
-
-    def _serialize_env_value(self, value: Any) -> str:
-        """Normalize values for env files."""
-        if isinstance(value, bool):
-            return "true" if value else "false"
-        return str(value)
+    return convert
 
 
 class ConfigTab:
-    """Tab that lists and edits runtime configuration."""
+    """Settings form: all fields editable at once, saved together."""
 
     def __init__(self, tab: Tab) -> None:
-        with ui.tab_panel(tab):
-            ui.label(t.config_header).classes(f"text-xl my-2 {Styles.SUBHEADER}")
-            ui.label(t.config_description).classes("text-app-secondary mb-4")
-            with ui.card().classes(f"{Styles.CARD} w-full p-4 flex flex-col gap-1"):
-                for field in CONFIG_FIELDS:
-                    ConfigFieldRow(cfg, field)
+        self._fields: dict[str, ValueElement] = {}
+        self._labels: dict[str, str] = {}
+        self._converters: dict[str, Callable[[Any], Any]] = {}
+
+        with (
+            ui.tab_panel(tab).classes("p-0"),
+            ui.column().classes("w-full max-w-3xl mx-auto gap-4 px-5 pt-6 pb-10"),
+        ):
+            self._connection_card()
+            self._cards_card()
+            self._display_card()
+            self._save_bar()
+
+    def _field(self, name: str, label: str, element: ValueElement, convert: Callable[[Any], Any]) -> ValueElement:
+        element.on_value_change(self._refresh_bar)
+        self._fields[name] = element
+        self._labels[name] = label
+        self._converters[name] = convert
+        return element
+
+    def _text_input(self, name: str, label: str, **kwargs: Any) -> ui.input:
+        field = ui.input(label, value=str(getattr(cfg, name)), **kwargs).props("outlined dense")
+        field.classes("w-full field-44")
+        self._field(name, label, field, _required_text)
+        return field
+
+    def _number_input(self, name: str, label: str, kind: type[int] | type[float], **kwargs: Any) -> None:
+        field = ui.number(label, value=getattr(cfg, name), min=0, **kwargs).props("outlined dense")
+        field.classes("w-full field-44")
+        self._field(name, label, field, _required_number(kind))
+
+    def _switch_row(self, name: str, label: str, hint: str) -> None:
+        with ui.row().classes("w-full items-center no-wrap gap-4 min-h-[52px]"):
+            with ui.column().classes("flex-1 gap-0.5"):
+                ui.label(label)
+                ui.label(hint).classes("text-sm text-app-secondary")
+            self._field(name, label, ui.switch(value=getattr(cfg, name)).props("color=primary"), bool)
+
+    def _connection_card(self) -> None:
+        with ui.card().classes("w-full p-5 gap-3.5"):
+            with ui.row().classes("w-full items-center gap-2.5"):
+                ui.label(t.settings_connection).classes("text-base font-bold flex-1")
+                self._test_result = ui.label().classes("text-sm")
+                ui.button(t.settings_test, on_click=self._test_connection).props(
+                    "outline no-caps color=grey-5"
+                ).classes("h-11")
+            with ui.element("div").classes("grid grid-cols-3 gap-3 w-full"):
+                self._text_input("api_address", t.settings_api_address).classes("col-span-2")
+                self._number_input("api_port", t.settings_api_port, int, precision=0)
+            self._text_input("api_key", t.settings_api_token, password=True, password_toggle_button=True)
+
+    def _cards_card(self) -> None:
+        with ui.card().classes("w-full p-5 gap-3.5"):
+            ui.label(t.settings_cards).classes("text-base font-bold")
+            with ui.element("div").classes("grid grid-cols-2 gap-3 w-full"):
+                self._number_input("default_balance", t.settings_default_amount, float, step=0.5)
+                self._number_input("nfc_timeout", t.settings_scan_timeout, float)
+
+    def _display_card(self) -> None:
+        with ui.card().classes("w-full p-5 gap-3.5"):
+            with ui.row().classes("w-full items-center gap-2.5"):
+                ui.label(t.settings_display).classes("text-base font-bold flex-1")
+                ui.label(t.settings_restart_hint).classes("text-sm text-app-secondary")
+            language = ui.select(LANGUAGES, label=t.settings_language, value=cfg.language).props("outlined dense")
+            language.classes("w-full field-44")
+            self._field("language", t.settings_language, language, str)
+            self._switch_row("native_mode", t.settings_native, t.settings_native_hint)
+            self._switch_row("full_screen", t.settings_fullscreen, t.settings_fullscreen_hint)
+
+    def _save_bar(self) -> None:
+        self._bar = ui.row().classes(
+            "sticky bottom-4 w-full items-center gap-3 rounded-2xl border border-[#3a3a3a] bg-surface-elevated "
+            "py-3 pl-5 pr-3 shadow-2xl z-10"
+        )
+        with self._bar:
+            self._unsaved_label = ui.label().classes("flex-1 text-sm text-app-secondary")
+            ui.button(t.settings_discard, on_click=self._discard).props("flat no-caps color=white").classes("h-11")
+            ui.button(t.settings_save, on_click=self._save).props("unelevated no-caps color=secondary").classes(
+                "h-12 px-6 text-lg font-bold"
+            )
+        self._bar.set_visibility(False)
+
+    def _current(self, name: str) -> Any:
+        """Form value converted to its config type; raises ValueError when invalid."""
+        return self._converters[name](self._fields[name].value)
+
+    def _changed(self) -> list[str]:
+        changed = []
+        for name in self._fields:
+            try:
+                if self._current(name) != getattr(cfg, name):
+                    changed.append(name)
+            except ValueError:
+                changed.append(name)
+        return changed
+
+    def _refresh_bar(self) -> None:
+        changed = self._changed()
+        self._unsaved_label.text = t.settings_unsaved.format(count=len(changed))
+        self._bar.set_visibility(bool(changed))
+
+    def _discard(self) -> None:
+        for name, field in self._fields.items():
+            field.value = getattr(cfg, name)
+
+    def _save(self) -> None:
+        values: dict[str, Any] = {}
+        for name in self._changed():
+            try:
+                values[name] = self._current(name)
+            except ValueError:
+                ui.notify(t.settings_invalid.format(field=self._labels[name]), type="negative", position="top-right")
+                return
+
+        env_values = read_env_file()
+        for name, value in values.items():
+            setattr(cfg, name, value)
+            env_values[name.upper()] = str(value).lower() if isinstance(value, bool) else str(value)
+        write_env_file(env_values)
+        if platform.system() == "Windows":
+            set_user_env_vars({name.upper(): env_values[name.upper()] for name in values})
+
+        self._refresh_bar()
+        ui.notify(t.settings_saved, type="positive", position="top-right")
+
+    async def _test_connection(self) -> None:
+        try:
+            address, port, token = (self._current(n) for n in ("api_address", "api_port", "api_key"))
+        except ValueError:
+            self._show_test_result(t.settings_invalid.format(field=t.settings_connection), ok=False)
+            return
+        async with httpx.AsyncClient(base_url=f"{address}:{port}/api", headers={"x-api-key": token}) as client:
+            result = await PaymentApi(client).health()
+        if isinstance(result, Err):
+            self._show_test_result(t.settings_test_failed.format(reason=result.error), ok=False)
+        else:
+            self._show_test_result(t.settings_test_ok.format(ms=result.data), ok=True)
+
+    def _show_test_result(self, text: str, *, ok: bool) -> None:
+        self._test_result.text = text
+        self._test_result.classes(replace="text-sm " + ("text-positive" if ok else "text-negative"))
 
 
 def build_config_tab(tab: Tab) -> ConfigTab:

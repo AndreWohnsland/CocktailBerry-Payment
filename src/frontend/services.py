@@ -14,10 +14,23 @@ from src.frontend.models.nfc import Nfc
 __all__ = ["NFCInterface", "NFCService", "is_err", "is_success"]
 
 
-async def mock_nfc_scan() -> str:
-    """Simulate a 3-second NFC scan and return a random card ID."""
-    await asyncio.sleep(3)
-    return "".join(random.choices("0123456789ABCDEF", k=8))
+class MockNFC:
+    """Dev stand-in for the reader.
+
+    Half the scans return a registered card, so both the "new card" and "known card"
+    paths can be tried without hardware.
+    """
+
+    def __init__(self, api: PaymentApi) -> None:
+        self._api = api
+
+    async def one_shot(self, timeout: float = cfg.nfc_timeout, poll_interval: float = 0.5) -> str | None:
+        await asyncio.sleep(1.5)
+        if random.random() < 0.5:  # noqa: PLR2004
+            users = await self._api.get_all_nfc()
+            if is_success(users) and users.data:
+                return random.choice(users.data).nfc_id
+        return "".join(random.choices("0123456789ABCDEF", k=8))
 
 
 class NFCInterface(Protocol):
@@ -42,6 +55,9 @@ class NFCService:
         self.nfc: NFCInterface = self._create_nfc_interface()
 
     # --- State access (straight delegation) --------------------------
+
+    async def health(self) -> Result[float]:
+        return await self.api.health()
 
     async def get_all_nfc(self) -> Result[list[Nfc]]:
         return await self.api.get_all_nfc()
@@ -96,13 +112,6 @@ class NFCService:
 
     def _create_nfc_interface(self) -> NFCInterface:
         """Return the configured NFC interface (real or mocked)."""
-
-        class MockNFC:
-            """Lightweight wrapper to present the same interface as NFCScanner."""
-
-            async def one_shot(self, timeout: float = 10.0, poll_interval: float = 0.5) -> str | None:
-                return await mock_nfc_scan()
-
         if self.mock_nfc_enabled:
-            return MockNFC()
+            return MockNFC(self.api)
         return NFCScanner()

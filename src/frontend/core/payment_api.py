@@ -7,6 +7,7 @@ any exception (incl. an httpx error body's ``{"detail": ...}``) into a localized
 """
 
 import contextlib
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import wraps
@@ -69,6 +70,14 @@ class PaymentApi:
 
     def __init__(self, client: httpx.AsyncClient) -> None:
         self._client = client
+
+    @run_catching
+    async def health(self) -> float:
+        """Ping the backend; return the round trip in milliseconds."""
+        start = time.perf_counter()
+        resp = await self._client.get("/health")
+        resp.raise_for_status()
+        return (time.perf_counter() - start) * 1000
 
     @run_catching
     async def get_all_nfc(self) -> list[Nfc]:

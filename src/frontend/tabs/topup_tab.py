@@ -1,168 +1,183 @@
-# tabs/topup_tab.py
-
-import asyncio
-import random
-
 from nicegui import ui
 from nicegui.elements.tabs import Tab
 
-from src.frontend.components import AmountSelector, NfcScannerSection
+from src.frontend.components import AmountSelector, NfcScannerSection, SuccessCard, format_card_id
 from src.frontend.core.config import config as cfg
 from src.frontend.i18n.translator import translations as t
 from src.frontend.models.nfc import Nfc
+from src.frontend.navigation import Navigator
 from src.frontend.services import NFCService, is_err, is_success
-from src.frontend.theme import Styles
+
+PRESETS = [5, 10, 20, 50]
+SESSION_LIST_SIZE = 3
 
 
 class TopUpTab:
-    """Top-Up tab: scan NFC, view balance, add/subtract funds."""
+    """Top-Up tab: scan a card, add an amount, then show the result and the session's recent top-ups."""
 
-    def __init__(self, service: NFCService, tab: Tab) -> None:
+    def __init__(self, service: NFCService, tab: Tab, navigator: Navigator) -> None:
         self.service = service
-        self.current_user: Nfc | None = None
-        self._scan_hint = t.nfc_simulate_hint if self.service.mock_nfc_enabled else t.nfc_scan_hint
+        self._navigator = navigator
+        self._done_nfc_id = ""
+        self._card: Nfc | None = None
+        self._session: list[tuple[str, float]] = []
+        scan_hint = t.card_simulating if service.mock_nfc_enabled else t.card_scanning
 
         with ui.tab_panel(tab):
-            ui.label(t.header_top_up).classes(f"text-xl my-2 {Styles.SUBHEADER}")
+            self._scan_view = ui.column().classes("w-full gap-4")
+            with self._scan_view:
+                self.nfc_scanner = NfcScannerSection(
+                    scan_hint=scan_hint,
+                    on_scan=service.nfc.one_shot,
+                    on_clear=self._hide_cards,
+                    on_scan_complete=self._on_scan_complete,
+                )
+                self._register_button = (
+                    ui.button(t.card_register, icon="person_add", color="primary", on_click=self._open_create)
+                    .props("unelevated no-caps")
+                    .classes("self-start h-11 px-4")
+                )
+                self._register_button.visible = False
 
-            self.nfc_scanner = NfcScannerSection(
-                scan_hint=self._scan_hint,
-                on_scan=self._perform_scan,
-                on_clear=self._on_clear,
-                on_scan_complete=self._on_scan_complete,
-            )
+                self._balance_card = ui.card().classes("w-full p-5")
+                with self._balance_card, ui.element("div").classes("w-full grid grid-cols-[1fr_auto_1fr] items-center"):
+                    self._current_label = self._balance_column(t.topup_current)
+                    ui.icon("arrow_right_alt", size="40px").classes("text-app-muted")
+                    self._after_label = self._balance_column(t.topup_after)
 
-            # Balance display (hidden until scan)
-            self.balance_container = ui.card().classes(
-                f"{Styles.CARD} w-full mb-6 p-4 flex flex-col items-center text-center gap-2"
-            )
-            self.balance_container.visible = False
-            with self.balance_container:
-                ui.label(t.balance).classes(f"text-lg {Styles.SUBHEADER}")
-                self.balance_label = ui.label("€0.00").classes("text-4xl font-bold")
+                self._amount_card = ui.card().classes("w-full p-5 gap-4")
+                with self._amount_card:
+                    self.amount_selector = AmountSelector(
+                        presets=PRESETS, initial_value=cfg.default_balance, on_change=self._on_amount_change
+                    )
+                    self._add_button = (
+                        ui.button(color="secondary", on_click=self._add_to_card)
+                        .props("unelevated no-caps")
+                        .classes("w-full h-[60px] text-lg font-bold")
+                    )
+                self._hide_cards()
 
-            # Top-up controls (hidden until scan)
-            self.topup_container = ui.card().classes(
-                f"{Styles.CARD} w-full mb-4 p-4 py-6 flex flex-col items-center gap-3"
-            )
-            self.topup_container.visible = False
-            with self.topup_container:
-                self.amount_selector = AmountSelector(initial_value=cfg.default_balance)
-                self.update_button = ui.button(
-                    t.balance_update, icon="account_balance_wallet", color="secondary"
-                ).classes("mt-8 py-3 w-full max-w-md text-xl font-bold")
+            self._done_view = ui.column().classes("w-full gap-4")
+            self._done_view.visible = False
+            with self._done_view:
+                self._build_done_view()
 
-        # Attach handlers
-        self.update_button.on_click(self.update_balance)
+        navigator.register("top_up", tab, self.open_card)
 
-    # --- UI handlers -------------------------------------------------
+    @staticmethod
+    def _balance_column(caption: str) -> ui.label:
+        with ui.column().classes("items-center gap-1"):
+            ui.label(caption).classes("text-[13px] text-app-secondary")
+            return ui.label().classes("text-[28px] font-bold num")
 
-    async def _perform_scan(self) -> str | None:
-        """Perform the actual NFC scan."""
-        self.balance_container.visible = False
-        self.topup_container.visible = False
-        self.current_user = None
+    def _build_done_view(self) -> None:
+        self._done_card = SuccessCard()
 
-        if self.service.mock_nfc_enabled:
-            return await self._mock_topup_scan()
-        return await self.service.nfc.one_shot()
+        ui.button(t.topup_scan_next, icon="nfc", color="primary", on_click=self._scan_next).props(
+            "unelevated no-caps"
+        ).classes("w-full h-[60px] text-lg font-bold")
+        ui.button(
+            t.topup_view_history, color=None, on_click=lambda: self._navigator.open("history", self._done_nfc_id)
+        ).props("flat no-caps").classes("self-center min-h-11 text-[15px] text-primary-light")
+
+        with ui.card().classes("w-full px-5 py-4 gap-1"):
+            with ui.row().classes("w-full justify-between text-[13px] text-app-secondary mb-1.5"):
+                self._session_title = ui.label()
+                self._session_total = ui.label().classes("num")
+            self._session_rows = ui.column().classes("w-full gap-0")
+
+    async def open_card(self, nfc_id: str) -> None:
+        self._show_scan_view()
+        await self.nfc_scanner.load(nfc_id)
 
     async def _on_scan_complete(self, nfc_id: str | None) -> None:
-        """Handle scan completion (async)."""
+        self._hide_cards()
         if not nfc_id:
-            ui.notify(t.nfc_timeout, type="warning", position="top-right")
             return
-
         result = await self.service.get_nfc(nfc_id)
-
         if is_err(result):
-            ui.notify(result.error, type="negative", position="top-right")
+            self.nfc_scanner.set_status(result.error, "error")
             return
-
-        if is_success(result):
-            self.current_user = result.data
-
-        if self.current_user:
-            self.nfc_scanner.set_status(t.nfc_found)
-            self._update_balance_display()
-            self.balance_container.visible = True
-            self.topup_container.visible = True
-            self.amount_selector.reset(cfg.default_balance)
-        else:
-            self.nfc_scanner.set_status(t.nfc_not_found)
-            self.nfc_scanner.set_card_label(t.nfc_card_not_registered.format(nfc_id=nfc_id))
-            ui.notify(
-                t.nfc_not_found_detail,
-                type="warning",
-                position="top-right",
-            )
-
-    def _on_clear(self) -> None:
-        """Handle clear button press."""
-        self.balance_container.visible = False
-        self.topup_container.visible = False
-        self.current_user = None
-
-    def _update_balance_display(self) -> None:
-        """Update the balance label with current user's balance."""
-        if user := self.current_user:
-            self.balance_label.text = f"€{user.balance:.2f}"
-
-    async def update_balance(self) -> None:
-        """Update the user's balance."""
-        if not self.nfc_scanner.nfc_id or not self.current_user:
-            # should not happen due to UI state, but just in case
-            ui.notify(t.nfc_no_card_scanned, type="negative", position="top-right")
+        card = result.data if is_success(result) else None
+        if card is None:
+            self.nfc_scanner.set_status(t.card_not_registered.format(nfc_id=format_card_id(nfc_id)), "warning")
+            self._register_button.visible = True
             return
+        self._card = card
+        self.nfc_scanner.set_badge(t.holder_adult if card.is_adult else t.holder_minor)
+        self.amount_selector.reset(cfg.default_balance)
+        self._balance_card.visible = True
+        self._amount_card.visible = True
 
+    def _hide_cards(self) -> None:
+        self._card = None
+        self._register_button.visible = False
+        self._balance_card.visible = False
+        self._amount_card.visible = False
+
+    async def _open_create(self) -> None:
+        if nfc_id := self.nfc_scanner.nfc_id:
+            await self._navigator.open("create", nfc_id)
+
+    def _on_amount_change(self, amount: float) -> None:
+        self._add_button.text = t.topup_add_to_card.format(amount=amount)
+        self._add_button.set_enabled(amount > 0)
+        if self._card:
+            self._current_label.text = f"€{self._card.balance:.2f}"
+            self._after_label.text = f"€{self._card.balance + amount:.2f}"
+
+    async def _add_to_card(self) -> None:
+        card = self._card
+        if not card:
+            return
         amount = self.amount_selector.value
-        if amount == 0:
-            ui.notify(t.balance_no_amount_given, type="warning", position="top-right")
-            return
-
-        self.update_button.disable()
-        self.nfc_scanner.set_status(t.balance_updating)
-        # Request update and handle errors via result object
-        result = await self.service.update_balance(self.nfc_scanner.nfc_id, amount)
-
-        if is_err(result):
+        self._add_button.disable()
+        self.nfc_scanner.set_status(t.topup_adding)
+        result = await self.service.update_balance(card.nfc_id, amount)
+        self._add_button.enable()
+        if is_success(result):
+            self._show_success(card, amount, result.data)
+        elif is_err(result):
             ui.notify(result.error, type="negative", position="top-right")
-            self.nfc_scanner.set_status(t.balance_update_failed)
-            self.update_button.enable()
-            return
-        # NOTE: the type guard currently does not recognize that result is Success here
-        # Success: get new balance and refresh display
-        if is_success(result):
-            nfc: Nfc = result.data
-            new_balance = nfc.balance
-            self.current_user = nfc
-            self._update_balance_display()
+            self.nfc_scanner.set_status(t.topup_failed, "error")
 
-            # Hide the top-up controls and reset scanner after successful update
-            self.topup_container.visible = False
-            self.balance_container.visible = False
-            self.current_user = None
+    def _show_success(self, card: Nfc, amount: float, updated: Nfc) -> None:
+        self._session.append((card.nfc_id, amount))
+        self._done_nfc_id = card.nfc_id
+        self._done_card.show(
+            title=t.topup_done_title.format(amount=amount, nfc_id=format_card_id(card.nfc_id)),
+            nfc_id=card.nfc_id,
+            caption=t.topup_new_balance,
+            balance=updated.balance,
+            note=t.topup_was.format(balance=card.balance),
+        )
 
-            self.nfc_scanner.reset()
-            self.nfc_scanner.set_status(t.balance_notify_add.format(amount=amount))
-            ui.notify(
-                t.balance_updated.format(balance=new_balance),
-                type="positive",
-                position="top-right",
-            )
-            self.update_button.enable()
+        recent = self._session[-SESSION_LIST_SIZE:][::-1]
+        self._session_title.text = t.topup_session.format(count=len(recent))
+        self._session_total.text = t.topup_session_total.format(
+            count=len(self._session), total=sum(a for _, a in self._session)
+        )
+        self._session_rows.clear()
+        with self._session_rows:
+            for i, (nfc_id, session_amount) in enumerate(recent):
+                border = "" if i == len(recent) - 1 else "border-b border-[#2d2d2d]"
+                with ui.row().classes(f"w-full justify-between py-2 text-[15px] {border}"):
+                    ui.label(format_card_id(nfc_id)).classes("card-id")
+                    ui.label(f"+ €{session_amount:.2f}").classes("num text-[#d0d0d0]")
 
-    async def _mock_topup_scan(self) -> str | None:
-        """Return a known user card id for top-up testing."""
-        await asyncio.sleep(1.0)
-        result = await self.service.get_all_nfc()
-        if is_err(result):
-            return None
-        if is_success(result):
-            users = result.data
-            return random.choice([u.nfc_id for u in users])
-        return None
+        self._scan_view.visible = False
+        self._done_view.visible = True
+
+    def _show_scan_view(self) -> None:
+        self._done_view.visible = False
+        self._scan_view.visible = True
+
+    async def _scan_next(self) -> None:
+        self._show_scan_view()
+        self.nfc_scanner.reset()
+        self._hide_cards()
+        await self.nfc_scanner.scan()
 
 
-def build_topup_tab(tab: Tab, service: NFCService) -> TopUpTab:
-    return TopUpTab(service, tab)
+def build_topup_tab(tab: Tab, service: NFCService, navigator: Navigator) -> TopUpTab:
+    return TopUpTab(service, tab, navigator)
