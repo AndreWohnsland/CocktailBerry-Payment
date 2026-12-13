@@ -94,3 +94,22 @@ def test_delete_nfc_404_is_err() -> None:
 
     result: Result = _run(handler, lambda api: api.delete_nfc("MISSING"))
     assert is_err(result)
+
+
+def test_health_success_reports_latency() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/health"
+        return httpx.Response(200, json={"status": "ok"})
+
+    result: Result = _run(handler, lambda api: api.health())
+    assert is_success(result)
+    assert result.data >= 0
+
+
+def test_health_rejected_token_is_err() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"detail": "Invalid API Key"})
+
+    result: Result = _run(handler, lambda api: api.health())
+    assert is_err(result)
+    assert "Invalid API Key" in result.error

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Create success · card visual (concept)</title>
+<!-- Not implemented. Alternative to the SuccessCard panel in src/frontend/components/success_card.py: show the newly registered card as a physical card. Static mockup; open in a browser. -->
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&amp;family=Roboto+Mono:wght@500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#121212}
+a{color:#8c9eff}a:hover{color:#b0bcff}
+button{font-family:inherit;cursor:pointer}
+th,td{padding:12px 10px;border-bottom:1px solid #2d2d2d;font-size:15px}
+th{font-size:13px;font-weight:500;color:#b0b0b0;text-align:left}
+button,a{transition:background-color .18s ease,border-color .18s ease,color .18s ease,transform .1s ease}
+button:active:not(:disabled),a:active{transform:scale(.97)}
+:focus-visible{outline:2px solid #8c9eff;outline-offset:2px}
+
+.status{position:relative;display:flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:999px;background:#2d2d2d;border:0;color:#b0b0b0;font:inherit;font-size:13px;cursor:default}
+.status .tip{position:absolute;top:calc(100% + 8px);right:0;z-index:5;white-space:nowrap;background:#2d2d2d;border:1px solid #3a3a3a;border-radius:10px;padding:10px 12px;color:#ffffff;font-size:13px;line-height:1.5;text-align:left;box-shadow:0 8px 24px rgba(0,0,0,.5);opacity:0;transform:translateY(-4px);pointer-events:none;transition:opacity .15s ease,transform .15s ease}
+.status:hover .tip,.status:focus-visible .tip{opacity:1;transform:none}
+@media (max-width: 900px){.hide-sm{display:none}.status{width:44px;height:44px;padding:0;justify-content:center;background:transparent}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div style="min-height: 1080px; background: #121212; color: #ffffff; font-family: Roboto, system-ui, sans-serif">
+  <header style="background: #1e1e1e; border-bottom: 1px solid #2d2d2d">
+  <div style="max-width: 1200px; margin: 0 auto; min-height: 64px; padding: 0 16px; display: flex; align-items: center; gap: 16px">
+    <div style="display: flex; align-items: center; gap: 10px; flex: 1 1 0"><img src="../../src/frontend/static/berry.svg" alt="CocktailBerry Payment" style="width: 28px; height: 28px"><span class="hide-sm" aria-hidden="true" style="font-size: 17px; font-weight: 700; white-space: nowrap">CocktailBerry Payment</span></div>
+    <nav aria-label="Sections" style="display: flex; gap: 4px">
+      <a href="#" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; background: transparent; color: #b0b0b0; text-decoration: none; font-size: 15px; font-weight: 500; white-space: nowrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#b0b0b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h12v4"></path><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M16 13.5h2"></path></svg><span>Top-Up</span></a>
+      <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; background: #2d2d2d; color: #ffffff; text-decoration: none; font-size: 15px; font-weight: 500; white-space: nowrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8c9eff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"></circle><path d="M2 21c0-4 3-6 7-6s7 2 7 6"></path><path d="M19 8v6M16 11h6"></path></svg><span>Create</span></a>
+      <a href="#" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; background: transparent; color: #b0b0b0; text-decoration: none; font-size: 15px; font-weight: 500; white-space: nowrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#b0b0b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4"></path><path d="M3 4v5h5"></path><path d="M12 7v5l3 2"></path></svg><span>History</span></a>
+      <a href="#" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; background: transparent; color: #b0b0b0; text-decoration: none; font-size: 15px; font-weight: 500; white-space: nowrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#b0b0b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 9h10M7 13h10M7 17h6"></path></svg><span>Manage</span></a>
+      <a href="#" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 10px; background: transparent; color: #b0b0b0; text-decoration: none; font-size: 15px; font-weight: 500; white-space: nowrap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#b0b0b0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg><span>Settings</span></a>
+    </nav>
+    <div style="flex: 1 1 0; display: flex; justify-content: flex-end">
+      <button class="status" aria-describedby="api-tip"><span style="width: 8px; height: 8px; border-radius: 50%; background: #66bb6a"></span><span class="hide-sm">Connected</span>
+        <span class="tip" id="api-tip" role="tooltip"><span style="display: block; color: #b0b0b0">API connected</span><span style="display: block; font-family: 'Roboto Mono', monospace">http://192.168.1.20:8000</span><span style="display: block; color: #b0b0b0">Last check 4 s ago · 24 ms</span></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+  <main style="max-width: 760px; margin: 0 auto; padding: 32px 20px 40px; display: flex; flex-direction: column; gap: 20px; align-items: stretch">
+    <section aria-label="Card registered" style="display: flex; flex-direction: column; align-items: center; gap: 20px">
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 500"><div style="width: 36px; height: 36px; border-radius: 50%; background: rgba(102,187,106,0.15); display: flex; align-items: center; justify-content: center; flex: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#66bb6a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></div>Ready to hand over</div>
+      <div role="img" aria-label="Card 7CA1 5DD6, under 18, €20.00" style="position: relative; width: 428px; height: 270px; border-radius: 20px; background: linear-gradient(135deg, #2b3577 0%, #1e1e1e 70%); border: 1px solid #3a3a3a; padding: 24px 28px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 16px 40px rgba(0,0,0,.45)">
+        <div style="display: flex; justify-content: space-between; align-items: center"><span style="display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700"><img src="../../src/frontend/static/berry.svg" alt="" style="width: 22px; height: 22px">CocktailBerry</span><span style="font-size: 13px; font-weight: 700; padding: 4px 12px; border-radius: 999px; background: #2d2d2d; color: #d0d0d0">Under 18</span></div>
+        <div>
+          <div style="font-size: 13px; color: #b0b0b0">Balance</div>
+          <div style="font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1">€20.00</div>
+        </div>
+        <div style="font-family: 'Roboto Mono', monospace; font-size: 20px; letter-spacing: 2px; color: #d0d0d0">7CA1 5DD6</div>
+      </div>
+      <div style="font-size: 14px; color: #9e9e9e">Non-alcoholic drinks only · card 4 this session</div>
+    </section>
+    <a href="#" style="height: 60px; border-radius: 12px; background: #39489e; color: #ffffff; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M9 15V9l6 6V9"></path></svg>Register next card</a>
+    <a href="#" style="align-self: center; min-height: 44px; display: flex; align-items: center; font-size: 15px">Top up this card</a>
+  </main>
+</div>
+</body>
+</html>
