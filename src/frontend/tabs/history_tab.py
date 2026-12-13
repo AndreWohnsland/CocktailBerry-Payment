@@ -157,7 +157,7 @@ class HistoryTab:
                     ui.label(f"€{nfc.balance:.2f}").classes("num text-3xl font-bold")
                 ui.button(t.history_top_up, on_click=lambda: self.navigator.open("top_up", nfc.nfc_id)).props(
                     "outline no-caps"
-                ).classes("h-11 px-4 text-white")
+                ).classes("h-11 px-4 text-primary-light")
 
             with ui.card().classes("w-full px-4 pt-2 pb-4"):
                 table = (

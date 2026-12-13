@@ -1,7 +1,10 @@
+from collections.abc import Callable
+from typing import Any
+
 from nicegui import ui
 from nicegui.elements.tabs import Tab
 
-from src.frontend.components import AmountSelector, NfcScannerSection, SuccessCard, format_card_id
+from src.frontend.components import AmountSelector, BalanceResult, NfcScannerSection, SessionList
 from src.frontend.core.config import config as cfg
 from src.frontend.i18n.translator import translations as t
 from src.frontend.models.nfc import Nfc
@@ -10,95 +13,72 @@ from src.frontend.services import NFCService, is_err, is_success
 
 _HOLDER_SELECTED = "border-[#8c9eff] bg-[rgba(57,72,158,0.45)]"
 _HOLDER_UNSELECTED = "border-[#2d2d2d] bg-[#2d2d2d]"
+_ACTION = "grow basis-0 h-16 text-lg font-bold"
 
 
 class CreateTab:
-    """Create tab: register a scanned card, or reset one that already exists."""
+    """Create tab: register a scanned card, or reset one that already exists.
+
+    The card strip, the body and the action row keep their size in every state; only their content changes.
+    """
 
     def __init__(self, service: NFCService, tab: Tab, navigator: Navigator) -> None:
         self.service = service
         self.navigator = navigator
         self._existing: Nfc | None = None
         self._is_adult = True
-        self._done_nfc_id = ""
+        self._session_count = 0
         scan_hint = t.card_simulating if service.mock_nfc_enabled else t.card_scanning
 
-        with ui.tab_panel(tab):
-            with ui.column().classes("w-full gap-4") as self._scan_view:
-                self.nfc_scanner = NfcScannerSection(
-                    title=t.create_scan_title,
-                    scan_hint=scan_hint,
-                    on_scan=service.nfc.one_shot,
-                    on_clear=self._hide_content,
-                    on_scan_complete=self._on_scan_complete,
-                )
-                self._content = ui.column().classes("w-full gap-4")
-                with self._content:
-                    self._build_existing_card()
-                    self._build_form_card()
-                    self._cta = ui.button(color="secondary", on_click=self._save).props("unelevated no-caps")
-                    self._cta.classes("w-full h-[60px] text-lg font-bold")
-            with ui.column().classes("w-full gap-4") as self._done_view:
-                self._build_done_view()
-        self._content.visible = False
-        self._done_view.visible = False
-        navigator.register("create", tab, self.open_card)
-
-    def _build_done_view(self) -> None:
-        self._done_card = SuccessCard()
-        ui.button(t.create_register_next, icon="nfc", color="primary", on_click=self._register_next).props(
-            "unelevated no-caps"
-        ).classes("w-full h-[60px] text-lg font-bold")
-        ui.button(
-            t.create_top_up_instead, color=None, on_click=lambda: self.navigator.open("top_up", self._done_nfc_id)
-        ).props("flat no-caps").classes("self-center min-h-11 text-[15px] text-primary-light")
-
-    async def open_card(self, nfc_id: str) -> None:
-        self._show_scan_view()
-        await self.nfc_scanner.load(nfc_id)
-
-    def _build_existing_card(self) -> None:
-        """Offer the two things to do with a card that is already registered: top it up, or reset it."""
-        with ui.card().classes("w-full p-5 gap-4") as self._existing_card:
-            with ui.column().classes("gap-1"):
-                ui.label(t.balance).classes("text-[13px] text-app-secondary")
-                self._balance_label = ui.label().classes("text-5xl font-bold num leading-none")
-            with ui.grid(columns=2).classes("w-full gap-3"):
-                ui.button(t.create_top_up_instead, color="primary", on_click=self._open_top_up).props(
-                    "unelevated no-caps"
-                ).classes("h-[60px] text-lg font-bold")
-                ui.button(t.create_reset_open, color="negative", on_click=lambda: self._set_resetting(True)).props(
-                    "outline no-caps"
-                ).classes("h-[60px] text-lg font-bold")
-            ui.label(t.create_reset_hint).classes("text-[13px] text-app-secondary")
-
-    def _build_form_card(self) -> None:
-        with ui.card().classes("w-full p-4 gap-4") as self._form_card:
-            with ui.row().classes("w-full items-center justify-between") as self._reset_header:
-                with ui.column().classes("gap-1"):
-                    ui.label(t.create_reset).classes("text-lg font-bold")
-                    self._reset_now = ui.label().classes("text-[13px] text-app-secondary num")
-                ui.button(t.cancel, color=None, on_click=lambda: self._set_resetting(False)).props(
-                    "flat no-caps"
-                ).classes("h-11 px-4 text-primary-light")
-            ui.label(t.create_holder).classes("text-[13px] text-app-secondary")
-            with ui.grid(columns=2).classes("w-full gap-2.5"):
-                self._holder_buttons = {
-                    True: self._holder_button(True, t.holder_adult, t.create_adult_hint),
-                    False: self._holder_button(False, t.holder_minor, t.create_minor_hint),
-                }
-            self._balance_caption = ui.label().classes("text-[13px] text-app-secondary mt-2")
-            self._amount = AmountSelector(
-                presets=[0, 5, 10, 20, 50, 100],
-                initial_value=cfg.default_balance,
-                on_change=lambda _: self._update_cta(),
+        with ui.tab_panel(tab).classes("flex flex-col gap-4"):
+            self.nfc_scanner = NfcScannerSection(
+                title=t.create_scan_title,
+                scan_hint=scan_hint,
+                on_scan=service.nfc.one_shot,
+                on_clear=self._show_idle,
+                on_scan_complete=self._on_scan_complete,
             )
+            with ui.card().classes("w-full h-[332px] p-6"):
+                self._session = SessionList(t.create_session_empty)
+                with ui.column().classes("w-full h-full gap-3") as self._form:
+                    self._build_form()
+                # The balance of a card that already exists, and of one just saved.
+                self._result = BalanceResult()
+                # Sits over the right half of the body, directly above the reset button it explains.
+                self._reset_hint = ui.label(t.create_reset_hint).classes(
+                    "absolute bottom-4 right-0 w-1/2 px-4 text-center text-[13px] text-app-secondary"
+                )
+            with ui.row().classes("w-full h-16 gap-3 flex-nowrap"):
+                self._scan_button = self._action(self.nfc_scanner.scan, "primary", icon="nfc")
+                self._save_button = self._action(self._save, "secondary")
+                self._top_up_button = self._action(self._open_top_up, "primary", t.create_top_up_instead)
+                self._reset_button = self._action(self._show_form, "negative", t.create_reset_open).props("outline")
+        self._show_idle()
+        navigator.register("create", tab, self.nfc_scanner.load)
+
+    @staticmethod
+    def _action(on_click: Callable[[], Any], color: str, text: str = "", icon: str | None = None) -> ui.button:
+        return ui.button(text, icon=icon, color=color, on_click=on_click).props("unelevated no-caps").classes(_ACTION)
+
+    def _build_form(self) -> None:
+        ui.label(t.create_holder).classes("text-[13px] text-app-secondary")
+        with ui.grid(columns=2).classes("w-full gap-2.5"):
+            self._holder_buttons = {
+                True: self._holder_button(True, t.holder_adult, t.create_adult_hint),
+                False: self._holder_button(False, t.holder_minor, t.create_minor_hint),
+            }
+        self._balance_caption = ui.label().classes("text-[13px] text-app-secondary mt-1")
+        self._amount = AmountSelector(
+            presets=[0, 5, 10, 20, 50, 100],
+            initial_value=cfg.default_balance,
+            on_change=lambda _: self._update_save_button(),
+        )
 
     def _holder_button(self, is_adult: bool, title: str, hint: str) -> ui.button:
         button = (
             ui.button(color=None, on_click=lambda: self._set_holder(is_adult))
             .props("flat no-caps align=left")
-            .classes("min-h-16 px-4 border-2 border-solid rounded-xl normal-case")
+            .classes("h-16 px-4 border-2 border-solid rounded-xl normal-case")
         )
         with button, ui.column().classes("items-start gap-0.5"):
             ui.label(title).classes("text-base font-bold")
@@ -113,48 +93,58 @@ class CreateTab:
             button.classes(remove=_HOLDER_UNSELECTED if selected else _HOLDER_SELECTED)
             button.props(f'aria-pressed="{str(selected).lower()}"')
 
-    def _set_resetting(self, resetting: bool) -> None:
-        """Swap an existing card's two choices for the form once reset is chosen, and back on cancel."""
-        show_form = self._existing is None or resetting
-        self._existing_card.visible = not show_form
-        self._form_card.visible = self._cta.visible = show_form
-        self._reset_header.visible = resetting
-        self._balance_caption.text = t.topup_new_balance if resetting else t.create_starting_balance
-        self._update_cta()
+    def _show(self, body: ui.element, *actions: ui.button) -> None:
+        for view in (self._session.view, self._form, self._result.view):
+            view.visible = view is body
+        for button in (self._scan_button, self._save_button, self._top_up_button, self._reset_button):
+            button.visible = button in actions
+        self._reset_hint.visible = self._reset_button in actions
 
-    def _update_cta(self) -> None:
-        if self._existing is None:
-            self._cta.props("color=secondary").set_text(t.create_card)
-        else:
-            self._cta.props("color=negative").set_text(t.create_reset_cta.format(amount=self._amount.value))
-        self._cta.enable()
+    def _show_idle(self) -> None:
+        self._existing = None
+        self._scan_button.text = t.card_scan
+        self._scan_button.set_enabled(not self.nfc_scanner.is_scanning)
+        self._show(self._session.view, self._scan_button)
 
     async def _on_scan_complete(self, nfc_id: str | None) -> None:
+        self._show_idle()
         if not nfc_id:
             return
         result = await self.service.get_nfc(nfc_id)
         if is_err(result):
             self.nfc_scanner.set_status(result.error, "error")
         elif is_success(result):
-            self._show_content(result.data)
+            self._existing = result.data
+            if self._existing:
+                self.nfc_scanner.set_holder(self._existing.is_adult)
+                self._result.show(t.balance, self._existing.balance)
+                self._show_choices()
+            else:
+                self._show_form()
 
-    def _show_content(self, existing: Nfc | None) -> None:
-        self._existing = existing
+    def _show_choices(self) -> None:
+        """Offer the two things to do with a card that is already registered: top it up, or reset it."""
+        self.nfc_scanner.set_link(None)
+        self.nfc_scanner.set_status(t.create_exists, "warning")
+        self._show(self._result.view, self._top_up_button, self._reset_button)
+
+    def _show_form(self) -> None:
         self._set_holder(self._existing.is_adult if self._existing else True)
         self._amount.reset(cfg.default_balance)
+        self._balance_caption.text = t.topup_new_balance if self._existing else t.create_starting_balance
         if self._existing:
-            self.nfc_scanner.set_status(t.create_exists, "warning")
-            self.nfc_scanner.set_holder(self._existing.is_adult)
-            self._balance_label.text = f"€{self._existing.balance:.2f}"
-            self._reset_now.text = t.create_reset_now.format(
-                holder=t.holder_adult if self._existing.is_adult else t.holder_minor, balance=self._existing.balance
+            holder = t.holder_adult if self._existing.is_adult else t.holder_minor
+            self.nfc_scanner.set_status(
+                t.create_reset_now.format(holder=holder, balance=self._existing.balance), "warning"
             )
-        self._set_resetting(False)
-        self._content.visible = True
+            self.nfc_scanner.set_link(t.cancel, self._show_choices)
+        self._show(self._form, self._save_button)
 
-    def _hide_content(self) -> None:
-        self._content.visible = False
-        self._existing = None
+    def _update_save_button(self) -> None:
+        if self._existing is None:
+            self._save_button.props("color=secondary").set_text(t.create_card)
+        else:
+            self._save_button.props("color=negative").set_text(t.create_reset_cta.format(amount=self._amount.value))
 
     async def _open_top_up(self) -> None:
         if nfc_id := self.nfc_scanner.nfc_id:
@@ -163,43 +153,37 @@ class CreateTab:
     async def _save(self) -> None:
         nfc_id = self.nfc_scanner.nfc_id
         assert nfc_id
-        is_reset = self._existing is not None
-        save = self.service.update_nfc if is_reset else self.service.create_nfc
+        save = self.service.update_nfc if self._existing else self.service.create_nfc
 
-        self._cta.disable()
+        self._save_button.disable()
         self.nfc_scanner.set_status(t.create_creating)
         result = await save(nfc_id=nfc_id, is_adult=self._is_adult, balance=self._amount.value)
+        self._save_button.enable()
         if is_err(result):
             self.nfc_scanner.set_status(result.error, "error")
             ui.notify(result.error, type="negative", position="top-right")
-            self._cta.enable()
             return
-
         self._show_done(nfc_id, previous=self._existing)
 
     def _show_done(self, nfc_id: str, previous: Nfc | None) -> None:
-        self._done_nfc_id = nfc_id
-        title = t.create_reset_done_title if previous else t.create_done_title
-        self._done_card.show(
-            title=title.format(nfc_id=format_card_id(nfc_id)),
-            nfc_id=nfc_id,
-            caption=t.topup_new_balance if previous else t.create_starting_balance,
-            balance=self._amount.value,
-            note=t.topup_was.format(balance=previous.balance) if previous else "",
-            is_adult=self._is_adult,
+        self._session_count += 1
+        holder = t.holder_adult if self._is_adult else t.holder_minor
+        summary = t.create_session_total.format(count=self._session_count)
+        self._session.add(nfc_id, f"{holder} · €{self._amount.value:.2f}", summary)
+        self.nfc_scanner.set_holder(self._is_adult)
+        self.nfc_scanner.show_done(
+            t.create_reset_done if previous else t.create_done,
+            link=t.create_top_up_instead,
+            on_link=lambda: self.navigator.open("top_up", nfc_id),
         )
-        self.nfc_scanner.reset()
-        self._hide_content()
-        self._scan_view.visible = False
-        self._done_view.visible = True
-
-    def _show_scan_view(self) -> None:
-        self._done_view.visible = False
-        self._scan_view.visible = True
-
-    async def _register_next(self) -> None:
-        self._show_scan_view()
-        await self.nfc_scanner.scan()
+        self._result.show(
+            t.topup_new_balance if previous else t.create_starting_balance,
+            self._amount.value,
+            t.topup_was.format(balance=previous.balance) if previous else "",
+            summary,
+        )
+        self._scan_button.text = t.create_register_next
+        self._show(self._result.view, self._scan_button)
 
 
 def build_create_tab(tab: Tab, service: NFCService, navigator: Navigator) -> CreateTab:

@@ -41,7 +41,7 @@ class ConfigTab:
 
         with (
             ui.tab_panel(tab).classes("p-0"),
-            ui.column().classes("w-full max-w-3xl mx-auto gap-4 px-4 pt-6 pb-10"),
+            ui.column().classes("w-full max-w-3xl mx-auto gap-4 px-4 pt-4 pb-10"),
         ):
             self._connection_card()
             self._cards_card()
@@ -107,15 +107,21 @@ class ConfigTab:
     def _save_bar(self) -> None:
         self._bar = ui.row().classes(
             "sticky bottom-4 w-full items-center gap-3 rounded-2xl border border-[#3a3a3a] bg-surface-elevated "
-            "py-3 pl-5 pr-3 shadow-2xl z-10"
+            "h-[76px] px-5 shadow-2xl z-10"
         )
         with self._bar:
             self._unsaved_label = ui.label().classes("flex-1 text-sm text-app-secondary")
-            ui.button(t.settings_discard, on_click=self._discard).props("flat no-caps color=white").classes("h-11")
-            ui.button(t.settings_save, on_click=self._save).props("unelevated no-caps color=secondary").classes(
-                "h-12 px-6 text-lg font-bold"
+            self._discard_button = (
+                ui.button(t.settings_discard, color="white", on_click=self._discard)
+                .props("outline no-caps")
+                .classes("h-12 px-6")
             )
-        self._bar.set_visibility(False)
+            self._save_button = (
+                ui.button(t.settings_save, color="primary", on_click=self._save)
+                .props("unelevated no-caps")
+                .classes("h-12 px-6 text-lg font-bold")
+            )
+        self._refresh_bar()
 
     def _current(self, name: str) -> Any:
         """Form value converted to its config type; raises ValueError when invalid."""
@@ -133,8 +139,9 @@ class ConfigTab:
 
     def _refresh_bar(self) -> None:
         changed = self._changed()
-        self._unsaved_label.text = t.settings_unsaved.format(count=len(changed))
-        self._bar.set_visibility(bool(changed))
+        self._unsaved_label.text = t.settings_unsaved.format(count=len(changed)) if changed else t.settings_no_changes
+        self._discard_button.set_enabled(bool(changed))
+        self._save_button.set_enabled(bool(changed))
 
     def _discard(self) -> None:
         for name, field in self._fields.items():

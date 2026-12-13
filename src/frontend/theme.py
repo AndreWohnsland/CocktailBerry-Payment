@@ -168,6 +168,13 @@ def get_custom_css() -> str:
     .amount-btn.selected .q-focus-helper {{ display: none; }}
     .amount-step {{ border: 1px solid #3a3a3a; font-weight: 500; }}
 
+    /* Card strip tile: indigo while scanning or holding a card, green once the card is done */
+    .scan-tile {{
+        width: 64px; height: 64px; flex: none; border-radius: 18px; background: rgba(57, 72, 158, .3);
+        display: flex; align-items: center; justify-content: center;
+    }}
+    .scan-tile.done {{ background: rgba(102, 187, 106, .15); }}
+
     /* Card holder: one pill shape, the hue tells adult from under 18 */
     .holder-badge {{
         display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
@@ -184,6 +191,7 @@ def get_custom_css() -> str:
         background: {COLORS["primary"]} !important; border-color: {COLORS["primary_light"]}; color: #fff !important;
     }}
     .manage-table tbody td {{ height: 56px; padding-top: 6px; padding-bottom: 6px; }}
+    .manage-table .q-table__top {{ padding: 0 0 4px; }}
     """
 
 

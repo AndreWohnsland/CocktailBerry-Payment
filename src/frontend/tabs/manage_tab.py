@@ -37,9 +37,9 @@ BALANCE_SLOT = """
 
 ACTION_SLOT = f"""
 <q-td :props="props" class="whitespace-nowrap">
-    <q-btn flat no-caps icon="add" label="{t.manage_top_up}" class="h-11 px-3 text-primary-light"
+    <q-btn outline no-caps label="{t.manage_top_up}" class="h-11 px-4 !rounded-lg text-primary-light"
         :aria-label="props.row.top_up_label" @click="() => $parent.$emit('top_up', props.row)" />
-    <q-btn flat icon="more_horiz" class="w-11 h-11 ml-1 text-app-secondary"
+    <q-btn flat icon="more_horiz" class="w-11 h-11 ml-4 text-app-secondary"
         :aria-label="props.row.more_label">
         <q-menu>
             <q-list>
@@ -56,23 +56,23 @@ ACTION_SLOT = f"""
 </q-td>
 """
 
-# The bottom slot's scope has no row count; the QTable instance ($parent) does, after the text filter.
+# The top slot's scope has no row count; the QTable instance ($parent) does, after the text filter.
 _PAGE_RANGE = t.manage_page_range.format(
     first="{{ (props.pagination.page - 1) * props.pagination.rowsPerPage + 1 }}",
     last="{{ Math.min(props.pagination.page * props.pagination.rowsPerPage, $parent.computedRowsNumber) }}",
     total="{{ $parent.computedRowsNumber }}",
 )
 PAGINATION_SLOT = f"""
-<div v-if="props.pagesNumber > 1" class="w-full flex justify-end items-center gap-3 pt-3 text-sm text-app-secondary">
+<div v-if="props.pagesNumber > 1" class="ml-auto order-last flex items-center gap-3 text-sm text-app-secondary">
     <span class="num">{_PAGE_RANGE}</span>
-    <q-btn outline icon="chevron_left" class="w-11 h-11 text-white" aria-label="{t.manage_prev_page}"
+    <q-btn outline icon="chevron_left" class="w-11 h-11 !rounded-lg text-white" aria-label="{t.manage_prev_page}"
         :disable="props.isFirstPage" @click="props.prevPage" />
-    <q-btn outline icon="chevron_right" class="w-11 h-11 text-white" aria-label="{t.manage_next_page}"
+    <q-btn outline icon="chevron_right" class="w-11 h-11 !rounded-lg text-white" aria-label="{t.manage_next_page}"
         :disable="props.isLastPage" @click="props.nextPage" />
 </div>
 """
 
-PAGE_SIZE = 10
+PAGE_SIZE = 8
 
 type RowFilter = Callable[[dict[str, Any]], bool]
 FILTERS: dict[str, tuple[str, RowFilter]] = {
@@ -121,24 +121,23 @@ class ManageTab:
                         .on_click(self._on_refresh_click)
                     )
 
-                with ui.row().classes("gap-2"):
+                self.table = (
+                    ui.table(columns=TABLE_COLUMNS, rows=[], row_key="nfc_id", pagination=PAGE_SIZE)
+                    .classes("w-full bg-transparent manage-table")
+                    .props("flat hide-bottom")
+                )
+                # Filters and pager share the row above the table, so the pager stays put on a short last page.
+                with self.table.add_slot("top", PAGINATION_SLOT), ui.row().classes("gap-2"):
                     self._chips = {
                         key: ui.button(color=None, on_click=lambda k=key: self._set_filter(k))
                         .props("no-caps")
                         .classes("chip")
                         for key in FILTERS
                     }
-
-                self.table = (
-                    ui.table(columns=TABLE_COLUMNS, rows=[], row_key="nfc_id", pagination=PAGE_SIZE)
-                    .classes("w-full bg-transparent manage-table")
-                    .props("flat")
-                )
                 self.table.add_slot("body-cell-nfc_id", CARD_ID_SLOT)
                 self.table.add_slot("body-cell-is_adult", AGE_SLOT)
                 self.table.add_slot("body-cell-balance", BALANCE_SLOT)
                 self.table.add_slot("body-cell-action", ACTION_SLOT)
-                self.table.add_slot("bottom", PAGINATION_SLOT)
 
                 self.table.on("top_up", self._on_top_up)
                 self.table.on("history", self._on_history)

@@ -37,6 +37,7 @@ class Translations:
     card_scan_another: str
     card_clear: str
     card_ready: str
+    card_busy: str
     card_scanning: str
     card_simulating: str
     card_found: str
@@ -51,12 +52,15 @@ class Translations:
     topup_add_to_card: str
     topup_adding: str
     topup_failed: str
-    topup_done_title: str
+    topup_added: str
     topup_new_balance: str
     topup_was: str
     topup_scan_next: str
     topup_view_history: str
-    topup_session: str
+    session_last: str
+    topup_unregistered: str
+    topup_unregistered_hint: str
+    topup_session_empty: str
     topup_session_total: str
     create_scan_title: str
     create_holder: str
@@ -65,16 +69,17 @@ class Translations:
     create_starting_balance: str
     create_card: str
     create_creating: str
-    create_done_title: str
+    create_done: str
     create_exists: str
     create_top_up_instead: str
-    create_reset: str
     create_reset_open: str
     create_reset_now: str
     create_reset_hint: str
     create_reset_cta: str
-    create_reset_done_title: str
+    create_reset_done: str
     create_register_next: str
+    create_session_empty: str
+    create_session_total: str
     history_card_id: str
     history_empty: str
     history_when: str
@@ -118,6 +123,7 @@ class Translations:
     settings_fullscreen_hint: str
     settings_restart_hint: str
     settings_unsaved: str
+    settings_no_changes: str
     settings_discard: str
     settings_save: str
     settings_saved: str
